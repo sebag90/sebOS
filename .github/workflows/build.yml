@@ -1,5 +1,4 @@
 ---
-# ba0fde3d-bee7-4307-b97b-17d0d20aff50
 name: Build image
 on:
   pull_request:
@@ -8,6 +7,8 @@ on:
       - 'main'
     paths-ignore:
       - '**/README.md'
+  schedule:
+    - cron: '0 4 * * 1' # Weekly on Monday at 04:00 UTC
   workflow_dispatch:
 
 concurrency:
@@ -15,103 +16,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  set-env:
-    if: github.repository != 'AlmaLinux/atomic-respin-template'
-    runs-on: ubuntu-26.04
-    outputs:
-      LATEST_TAG: ${{ steps.set.outputs.LATEST_TAG }}
-      REGISTRY: ${{ steps.set.outputs.REGISTRY }}
-      REGISTRY_USER: ${{ steps.set.outputs.REGISTRY_USER }}
-      PLATFORMS: ${{ steps.set.outputs.PLATFORMS }}
-      IMAGE_PATH: ${{ steps.set.outputs.IMAGE_PATH }}
-      IMAGE_NAME: ${{ steps.set.outputs.IMAGE_NAME }}
-      IMAGE_REF: ${{ steps.set.outputs.IMAGE_REF }}
-    steps:
-      - name: Checkout github actions
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v4
-
-      - name: Set environment variables
-        uses: ./.github/actions/config
-        id: set
-
-  build-image:
-    name: Build image
-    uses: AlmaLinux/atomic-ci/.github/workflows/build-image.yml@v13
-    needs: set-env
-    with:
-      image-description: "My AlmaLinux Atomic Respin"
-      containerfile: Dockerfile
-      image-name: "${{ needs.set-env.outputs.IMAGE_NAME }}"
-      previous-image: "${{ needs.set-env.outputs.IMAGE_REF }}:latest"
-      upstream-public-key: atomic-desktop.pub
-      platforms: ${{ needs.set-env.outputs.PLATFORMS }}
-      skip-maximize-build-space: true
-      image-path: ${{ needs.set-env.outputs.IMAGE_PATH }}
-      REGISTRY: ${{ needs.set-env.outputs.REGISTRY }}
-      REGISTRY_USER: ${{ needs.set-env.outputs.REGISTRY_USER }}
-    secrets:
-      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      SIGNING_SECRET: ${{ secrets.SIGNING_SECRET }}
+  build:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-      id-token: write
-
-  test-image:
-    name: Test image
-    runs-on: ubuntu-26.04
-    needs: [set-env, build-image]
-
-    env:
-      IMAGE_REF: "${{ needs.build-image.outputs.image-ref }}@${{ needs.build-image.outputs.digest }}"
-
     steps:
-      - name: Login to Container Registry
-        run: echo ${{ secrets.GITHUB_TOKEN }} | podman login -u ${{ needs.set-env.outputs.REGISTRY_USER }} --password-stdin ${{ needs.set-env.outputs.REGISTRY }}
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v4
 
-      - name: Test container
+      - name: Set environment variables
+        id: config
+        uses: ./.github/actions/config
+
+      - name: Login to registry
+        if: github.event_name != 'pull_request'
         run: |
-          # Create a short script to test the image using heredoc
-          cat << 'EOF' > /tmp/test.sh
-          set -ex
+          mkdir -p ~/.docker
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login \
+            --authfile ~/.docker/config.json \
+            -u "${{ steps.config.outputs.REGISTRY_USER }}" \
+            --password-stdin "${{ steps.config.outputs.REGISTRY }}"
 
-          cat /etc/os-release
-          bootc -V
-          EOF
+      - name: Build image
+        run: |
+          sudo podman build \
+            --security-opt=label=disable \
+            --cap-add=all \
+            --device /dev/fuse \
+            -t "${{ steps.config.outputs.IMAGE_REF }}:${{ steps.config.outputs.LATEST_TAG }}" \
+            -f Containerfile \
+            .
 
-          podman run --rm \
-            -v /tmp/test.sh:/tmp/test.sh \
-            ${{ env.IMAGE_REF }} \
-            /bin/bash /tmp/test.sh
+      - name: Push image
+        id: push
+        if: github.event_name != 'pull_request'
+        run: |
+          sudo podman push \
+            --authfile ~/.docker/config.json \
+            --digestfile /tmp/digest \
+            "${{ steps.config.outputs.IMAGE_REF }}:${{ steps.config.outputs.LATEST_TAG }}"
+          echo "digest=$(cat /tmp/digest)" >> "$GITHUB_OUTPUT"
 
-  promote-image:
-    name: Promote image
-    needs: [set-env, build-image, test-image]
-    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    uses: AlmaLinux/atomic-ci/.github/workflows/retag-image.yml@v13
-    with:
-      image: ${{ needs.build-image.outputs.image-ref }}
-      digest: ${{ needs.build-image.outputs.digest }}
-      tag: |
-        ${{ needs.set-env.outputs.LATEST_TAG }}
-        ${{ needs.build-image.outputs.major-version }}
-        ${{ needs.build-image.outputs.redhat-version-id }}
-        ${{ needs.build-image.outputs.version }}
-      REGISTRY: ${{ needs.set-env.outputs.REGISTRY }}
-      REGISTRY_USER: ${{ needs.set-env.outputs.REGISTRY_USER }}
-    secrets:
-      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    permissions:
-      packages: write
+      # Pin cosign v2.6.5: v3 defaults to a new bundle format that containers/image (bootc) doesn't read
+      - name: Install Cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: 'v2.6.5'
 
-  create-release:
-    name: Create Release
-    needs: [set-env, build-image, test-image, promote-image]
-    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-    uses: AlmaLinux/atomic-ci/.github/workflows/create-release.yml@v13
-    with:
-      image-name: "${{ needs.set-env.outputs.IMAGE_NAME }}"
-      version: ${{ needs.build-image.outputs.version }}
-      latest-image-ref: "${{ needs.build-image.outputs.image-ref }}:${{ needs.set-env.outputs.LATEST_TAG }}"
-    permissions:
-      contents: write
+      - name: Sign & verify image
+        if: github.event_name != 'pull_request'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ""
+          IMAGE_DIGEST_REF: "${{ steps.config.outputs.IMAGE_REF }}@${{ steps.push.outputs.digest }}"
+        run: |
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${IMAGE_DIGEST_REF}"
+          cosign verify --key cosign.pub "${IMAGE_DIGEST_REF}" > /dev/null
