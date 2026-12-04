@@ -19,8 +19,10 @@ COPY --from=helix /usr/local/bin/hx /usr/bin/hx
 COPY --from=helix /usr/local/share/helix /usr/share/helix
 
 COPY cosign.pub /etc/pki/containers/sebos.pub
-RUN jq '.transports.docker["ghcr.io/sebag90/sebos"] = [{"type":"sigstoreSigned","keyPath":"/etc/pki/containers/sebos.pub","signedIdentity":{"type":"matchRepository"}}]' \
-        /etc/containers/policy.json > /tmp/policy.json \
+RUN mkdir -p /etc/containers/registries.d \
+    && policy=$([ -f /etc/containers/policy.json ] && echo /etc/containers/policy.json || echo /usr/share/containers/policy.json) \
+    && jq '.transports.docker["ghcr.io/sebag90/sebos"] = [{"type":"sigstoreSigned","keyPath":"/etc/pki/containers/sebos.pub","signedIdentity":{"type":"matchRepository"}}]' \
+        "$policy" > /tmp/policy.json \
     && mv /tmp/policy.json /etc/containers/policy.json \
     && printf 'docker:\n  ghcr.io/sebag90/sebos:\n    use-sigstore-attachments: true\n' \
         > /etc/containers/registries.d/sebos.yaml
