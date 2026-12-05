@@ -13,7 +13,8 @@ RUN --mount=type=tmpfs,dst=/tmp \
     && fc-cache -fv
 
 # DNF packages
-RUN dnf install -y \
+RUN dnf remove -y firefox firefox-langpacks \
+    && dnf install -y \
     lsd \
     fish \
     foot \
