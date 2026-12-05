@@ -21,7 +21,8 @@ RUN dnf install -y \
     just \
     && dnf clean all
 
-RUN bash <(curl -L https://zellij.dev/launch)
+RUN curl -fsSL https://github.com/zellij-org/zellij/releases/latest/download/zellij-x86_64-unknown-linux-musl.tar.gz \
+    | tar -xz -C /usr/bin
 
 COPY --from=helix /usr/local/bin/hx /usr/bin/hx
 COPY --from=helix /usr/local/share/helix /usr/share/helix
