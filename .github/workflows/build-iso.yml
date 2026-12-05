@@ -88,6 +88,7 @@ jobs:
             --with-buildlog \
             --bootc-ref "${{ steps.live.outputs.live-image }}" \
             --bootc-installer-payload-ref "${{ steps.live.outputs.image }}" \
+            --bootc-default-fs btrfs \
             bootc-generic-iso || RC=$?
           sudo chown -R "$(id -u):$(id -g)" "${OUTPUT}"
           [[ $RC -eq 0 ]] || exit $RC

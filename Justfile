@@ -44,6 +44,7 @@ iso: live-image
         --output-name install \
         --bootc-ref {{ live_image_name }} \
         --bootc-installer-payload-ref {{ image_name }} \
+        --bootc-default-fs btrfs \
         bootc-generic-iso
 
 # Boot the ISO (or installed disk: `just up disk`) in QEMU
