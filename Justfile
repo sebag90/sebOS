@@ -1,7 +1,5 @@
 image_name := env("IMAGE_NAME", "localhost/sebos")
 live_image_name := image_name + "-live"
-atomic_ci_ref := "v13"
-live_url := "https://raw.githubusercontent.com/AlmaLinux/atomic-ci/" + atomic_ci_ref + "/.github/actions/build-iso/live"
 image_builder := "ghcr.io/osbuild/image-builder-cli:latest"
 
 [private]
@@ -20,10 +18,6 @@ image:
 
 [private]
 live-image:
-    mkdir -p ./output/live
-    curl -fsSL -o ./output/live/Containerfile {{ live_url }}/Containerfile
-    curl -fsSL -o ./output/live/build.sh {{ live_url }}/build.sh
-    chmod +x ./output/live/build.sh
     sudo podman build \
         --pull=never \
         --cap-add=sys_admin \
@@ -32,8 +26,8 @@ live-image:
         --build-arg ISO_NAME={{ file_name(image_name) }} \
         --build-arg ISO_LABEL= \
         -t {{ live_image_name }} \
-        -f ./output/live/Containerfile \
-        ./output/live
+        -f ./iso/Containerfile \
+        ./iso
 
 # Build the installable live ISO into ./output/install.iso
 iso: live-image

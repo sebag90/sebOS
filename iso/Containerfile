@@ -1,0 +1,12 @@
+ARG IMAGE_REF
+ARG BASE_IMAGE=${IMAGE_REF}
+FROM ${BASE_IMAGE}
+
+ARG IMAGE_REF
+ARG UPDATE_IMAGE_REF
+ARG ISO_NAME
+ARG ISO_LABEL
+
+RUN --mount=type=bind,source=.,target=/ctx \
+    --mount=type=tmpfs,dst=/tmp \
+    /ctx/build.sh
