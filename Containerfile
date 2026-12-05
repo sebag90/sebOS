@@ -12,8 +12,16 @@ RUN --mount=type=tmpfs,dst=/tmp \
     && tar -xzf /tmp/JuliaMono.tar.gz -C /usr/share/fonts/JuliaMono/ \
     && fc-cache -fv
 
-RUN dnf install -y lsd fish foot stow \
+# DNF packages
+RUN dnf install -y \
+    lsd \
+    fish \
+    foot \
+    stow \
+    just \
     && dnf clean all
+
+RUN bash <(curl -L https://zellij.dev/launch)
 
 COPY --from=helix /usr/local/bin/hx /usr/bin/hx
 COPY --from=helix /usr/local/share/helix /usr/share/helix
