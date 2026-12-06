@@ -26,31 +26,17 @@ concurrency:
 
 jobs:
   build-iso:
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: read
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - variant: desktop
-            suffix: ""
-            arch: amd64
-            runner: ubuntu-latest
-          - variant: desktop
-            suffix: ""
-            arch: arm64
-            runner: ubuntu-24.04-arm
-          - variant: headless
-            suffix: "-headless"
-            arch: amd64
-            runner: ubuntu-latest
-          - variant: headless
-            suffix: "-headless"
-            arch: arm64
-            runner: ubuntu-24.04-arm
-    if: ${{ ((inputs.variant || 'all') == 'all' || inputs.variant == matrix.variant) && ((inputs.arch || 'all') == 'all' || inputs.arch == matrix.arch) }}
+        variant: ${{ (inputs.variant || 'all') == 'all' && fromJSON('["desktop","headless"]') || fromJSON(format('["{0}"]', inputs.variant)) }}
+        arch: ${{ (inputs.arch || 'all') == 'all' && fromJSON('["amd64","arm64"]') || fromJSON(format('["{0}"]', inputs.arch)) }}
+    env:
+      SUFFIX: ${{ matrix.variant == 'headless' && '-headless' || '' }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v4
 
@@ -85,9 +71,9 @@ jobs:
       - name: Build live image
         id: live
         env:
-          IMAGE: "${{ steps.config.outputs.IMAGE_REF }}${{ matrix.suffix }}:${{ steps.config.outputs.LATEST_TAG }}"
-          IMAGE_NAME: "${{ steps.config.outputs.IMAGE_NAME }}${{ matrix.suffix }}"
-          LIVE_IMAGE: "localhost/${{ steps.config.outputs.IMAGE_NAME }}${{ matrix.suffix }}-live"
+          IMAGE: "${{ steps.config.outputs.IMAGE_REF }}${{ env.SUFFIX }}:${{ steps.config.outputs.LATEST_TAG }}"
+          IMAGE_NAME: "${{ steps.config.outputs.IMAGE_NAME }}${{ env.SUFFIX }}"
+          LIVE_IMAGE: "localhost/${{ steps.config.outputs.IMAGE_NAME }}${{ env.SUFFIX }}-live"
         run: |
           IMAGE_ID=$(sudo podman pull --quiet --arch "${{ matrix.arch }}" --authfile ~/.docker/config.json "${IMAGE}")
           sudo podman build \
@@ -111,7 +97,7 @@ jobs:
         id: build
         env:
           OUTPUT: "${{ runner.temp }}/iso-output"
-          IMAGE_NAME: "${{ steps.config.outputs.IMAGE_NAME }}${{ matrix.suffix }}"
+          IMAGE_NAME: "${{ steps.config.outputs.IMAGE_NAME }}${{ env.SUFFIX }}"
         run: |
           mkdir -p "${OUTPUT}"
           RC=0
@@ -153,7 +139,7 @@ jobs:
       - name: Upload ISO artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.config.outputs.IMAGE_NAME }}${{ matrix.suffix }}-${{ matrix.arch }}-iso
+          name: ${{ steps.config.outputs.IMAGE_NAME }}${{ env.SUFFIX }}-${{ matrix.arch }}-iso
           retention-days: 7
           path: |
             ${{ runner.temp }}/iso-output/*.iso
