@@ -34,8 +34,9 @@ RUN if [ -n "$(find /usr/share/wayland-sessions /usr/share/xsessions -maxdepth 1
 RUN curl -fsSL "https://github.com/zellij-org/zellij/releases/latest/download/zellij-$(uname -m)-unknown-linux-musl.tar.gz" \
     | tar -xz -C /usr/bin
 
-COPY --from=helix /usr/local/bin/hx /usr/bin/hx
-COPY --from=helix /usr/local/share/helix /usr/local/share/helix
+COPY --from=helix /usr/local/bin/hx /usr/lib/helix/hx
+COPY --from=helix /usr/local/share/helix/runtime /usr/lib/helix/runtime
+RUN ln -s /usr/lib/helix/hx /usr/bin/hx
 
 COPY cosign.pub /etc/pki/containers/sebos.pub
 RUN mkdir -p /etc/containers/registries.d \
