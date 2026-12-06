@@ -17,10 +17,34 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: desktop
+            base_image: quay.io/fedora-ostree-desktops/silverblue:45
+            suffix: ""
+            arch: amd64
+            runner: ubuntu-latest
+          - variant: desktop
+            base_image: quay.io/fedora-ostree-desktops/silverblue:45
+            suffix: ""
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - variant: headless
+            base_image: quay.io/fedora/fedora-bootc:45
+            suffix: "-headless"
+            arch: amd64
+            runner: ubuntu-latest
+          - variant: headless
+            base_image: quay.io/fedora/fedora-bootc:45
+            suffix: "-headless"
+            arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v4
 
@@ -43,33 +67,72 @@ jobs:
             --security-opt=label=disable \
             --cap-add=all \
             --device /dev/fuse \
-            -t "${{ steps.config.outputs.IMAGE_REF }}:${{ steps.config.outputs.LATEST_TAG }}" \
+            --build-arg BASE_IMAGE="${{ matrix.base_image }}" \
+            --build-arg IMAGE_REF="${{ steps.config.outputs.IMAGE_REF }}${{ matrix.suffix }}" \
+            -t "${{ steps.config.outputs.IMAGE_REF }}${{ matrix.suffix }}:${{ steps.config.outputs.LATEST_TAG }}-${{ matrix.arch }}" \
             -f Containerfile \
             .
 
       - name: Push image
-        id: push
         if: github.event_name != 'pull_request'
         run: |
           sudo podman push \
             --authfile ~/.docker/config.json \
-            --digestfile /tmp/digest \
-            "${{ steps.config.outputs.IMAGE_REF }}:${{ steps.config.outputs.LATEST_TAG }}"
-          echo "digest=$(cat /tmp/digest)" >> "$GITHUB_OUTPUT"
+            "${{ steps.config.outputs.IMAGE_REF }}${{ matrix.suffix }}:${{ steps.config.outputs.LATEST_TAG }}-${{ matrix.arch }}"
+
+  manifest:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: desktop
+            suffix: ""
+          - variant: headless
+            suffix: "-headless"
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v4
+
+      - name: Set environment variables
+        id: config
+        uses: ./.github/actions/config
+
+      - name: Login to registry
+        run: |
+          mkdir -p ~/.docker
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login \
+            --authfile ~/.docker/config.json \
+            -u "${{ steps.config.outputs.REGISTRY_USER }}" \
+            --password-stdin "${{ steps.config.outputs.REGISTRY }}"
+
+      - name: Push multi-arch manifest
+        id: push
+        env:
+          IMAGE: "${{ steps.config.outputs.IMAGE_REF }}${{ matrix.suffix }}:${{ steps.config.outputs.LATEST_TAG }}"
+        run: |
+          docker buildx imagetools create -t "${IMAGE}" \
+            "${IMAGE}-amd64" \
+            "${IMAGE}-arm64"
+          digest=$(docker buildx imagetools inspect "${IMAGE}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          [[ -n "${digest}" ]]
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
       # Pin cosign v2.6.5: v3 defaults to a new bundle format that containers/image (bootc) doesn't read
       - name: Install Cosign
-        if: github.event_name != 'pull_request'
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
         with:
           cosign-release: 'v2.6.5'
 
       - name: Sign & verify image
-        if: github.event_name != 'pull_request'
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           COSIGN_PASSWORD: ""
-          IMAGE_DIGEST_REF: "${{ steps.config.outputs.IMAGE_REF }}@${{ steps.push.outputs.digest }}"
+          IMAGE_DIGEST_REF: "${{ steps.config.outputs.IMAGE_REF }}${{ matrix.suffix }}@${{ steps.push.outputs.digest }}"
         run: |
-          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${IMAGE_DIGEST_REF}"
+          cosign sign --yes --recursive --key env://COSIGN_PRIVATE_KEY "${IMAGE_DIGEST_REF}"
           cosign verify --key cosign.pub "${IMAGE_DIGEST_REF}" > /dev/null
