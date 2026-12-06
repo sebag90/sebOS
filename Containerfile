@@ -35,7 +35,7 @@ RUN curl -fsSL "https://github.com/zellij-org/zellij/releases/latest/download/ze
     | tar -xz -C /usr/bin
 
 COPY --from=helix /usr/local/bin/hx /usr/bin/hx
-COPY --from=helix /usr/local/share/helix /usr/share/helix
+COPY --from=helix /usr/local/share/helix /usr/local/share/helix
 
 COPY cosign.pub /etc/pki/containers/sebos.pub
 RUN mkdir -p /etc/containers/registries.d \
@@ -47,5 +47,4 @@ RUN mkdir -p /etc/containers/registries.d \
     && printf 'docker:\n  %s:\n    use-sigstore-attachments: true\n' "${IMAGE_REF}" \
         > /etc/containers/registries.d/sebos.yaml
 
-ENV HELIX_RUNTIME=/usr/share/helix/runtime
 RUN ["bootc", "container", "lint"]
