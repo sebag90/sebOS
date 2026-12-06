@@ -42,6 +42,8 @@ runs:
         REGISTRY_USER=${{ github.actor }}
         IMAGE_PATH=${{ github.repository_owner }}
         IMAGE_NAME=${{ github.event.repository.name }}
+        IMAGE_PATH="${IMAGE_PATH,,}"
+        IMAGE_NAME="${IMAGE_NAME,,}"
         PLATFORMS="amd64,arm64"
 
         echo "REGISTRY=${REGISTRY}" >> $GITHUB_OUTPUT
