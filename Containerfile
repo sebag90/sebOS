@@ -28,6 +28,7 @@ RUN if [ -n "$(find /usr/share/wayland-sessions /usr/share/xsessions -maxdepth 1
         fish \
         stow \
         just \
+        btop \
         ${extra_pkgs:-} \
     && dnf clean all
 
