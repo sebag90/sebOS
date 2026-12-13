@@ -35,6 +35,7 @@ live-image:
         --cap-add=sys_admin \
         --security-opt=label=disable \
         --build-arg IMAGE_REF={{ image_name }} \
+        --build-arg UPDATE_IMAGE_REF={{ target_ref }}:latest \
         --build-arg ISO_NAME={{ file_name(image_name) }} \
         --build-arg ISO_LABEL= \
         -t {{ live_image_name }} \
