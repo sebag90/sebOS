@@ -29,6 +29,7 @@ RUN if [ -n "$(find /usr/share/wayland-sessions /usr/share/xsessions -maxdepth 1
         stow \
         just \
         btop \
+        git \
         ${extra_pkgs:-} \
     && dnf clean all
 
