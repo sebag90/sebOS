@@ -50,4 +50,7 @@ RUN mkdir -p /etc/containers/registries.d \
     && printf 'docker:\n  %s:\n    use-sigstore-attachments: true\n' "${IMAGE_REF}" \
         > /etc/containers/registries.d/sebos.yaml
 
+# No automatic updates
+RUN systemctl mask bootc-fetch-apply-updates.timer
+
 RUN ["bootc", "container", "lint"]
